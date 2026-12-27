@@ -89,6 +89,17 @@ canvas,#previewImg{width:100%;background:#fff;border-radius:8px;display:block}
  <label>حجمها: <input id="brushSize" type="range" min="5" max="60" value="20"></label>
 </div>
 
+<div class="controls">
+ <span>موضع الصورة:</span>
+ <button data-m="up">⬆ فوق</button>
+ <button data-m="down">⬇ تحت</button>
+ <button data-m="right">➡ يمين</button>
+ <button data-m="left">⬅ يسار</button>
+ <button data-m="in">➕ تكبير</button>
+ <button data-m="out">➖ تصغير</button>
+ <button data-m="center">توسيط</button>
+</div>
+
 <div id="status" class="msg" style="margin-bottom:12px">اختر صورة للبدء.</div>
 
 <div class="grid">
@@ -133,9 +144,9 @@ function drawSource() {
   const w = edit.width = px(wCm), h = edit.height = px(hCm);
   editCtx.fillStyle = '#fff';
   editCtx.fillRect(0, 0, w, h);
-  const s = Math.max(w / sourceImg.width, h / sourceImg.height);
+  const s = Math.max(w / sourceImg.width, h / sourceImg.height) * view.z;
   const dw = sourceImg.width * s, dh = sourceImg.height * s;
-  editCtx.drawImage(sourceImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  editCtx.drawImage(sourceImg, (w - dw) / 2 + view.x, (h - dh) / 2 + view.y, dw, dh);
   originalData = editCtx.getImageData(0, 0, w, h);
   history.length = 0;
   alpha = new Uint8Array(w * h); // 0 = الشخص، 255 = خلفية
@@ -178,6 +189,33 @@ function paint() {
   editCtx.putImageData(out, 0, 0);
   renderA4();
 }
+
+// تحريك وتكبير الصورة داخل الإطار
+let view = { z: 1, x: 0, y: 0 }, aiUsed = false, aiTimer;
+function outsideImage(p) { // هل النقطة خارج حدود الصورة الأصلية؟
+  const w = edit.width, h = edit.height, x = p % w, y = (p - x) / w;
+  const s = Math.max(w / sourceImg.width, h / sourceImg.height) * view.z;
+  const dw = sourceImg.width * s, dh = sourceImg.height * s;
+  const left = (w - dw) / 2 + view.x, top = (h - dh) / 2 + view.y;
+  return x < left - 0.5 || x > left + dw - 0.5 || y < top - 0.5 || y > top + dh - 0.5;
+}
+function move(m) {
+  if (!originalData) return;
+  const step = Math.round(edit.width * 0.04);
+  if (m === 'up') view.y -= step;
+  if (m === 'down') view.y += step;
+  if (m === 'right') view.x += step;
+  if (m === 'left') view.x -= step;
+  if (m === 'in') view.z = Math.min(3, view.z * 1.08);
+  if (m === 'out') view.z = Math.max(0.5, view.z / 1.08);
+  if (m === 'center') view = { z: 1, x: 0, y: 0 };
+  drawSource();
+  for (let p = 0; p < alpha.length; p++) if (outsideImage(p)) alpha[p] = 255;
+  paint();
+  clearTimeout(aiTimer);
+  if (aiUsed) aiTimer = setTimeout(removeBackgroundAI, 600); // إعادة العزل للموضع الجديد
+}
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => move(b.dataset.m));
 
 function removeBackground() {
   pushHistory();
@@ -249,8 +287,9 @@ async function removeBackgroundAI() {
       pushHistory();
       for (let p = 0; p < alpha.length; p++) {
         const t = Math.max(0, Math.min(1, (bg[p] - 0.2) / 0.6));
-        alpha[p] = Math.round(t * t * (3 - 2 * t) * 255);
+        alpha[p] = outsideImage(p) ? 255 : Math.round(t * t * (3 - 2 * t) * 255);
       }
+      aiUsed = true;
       paint();
       say('تم العزل. اختر لون الخلفية، وصحّح الأطراف بالفرشاة إذا احتجت.');
     }
@@ -337,6 +376,8 @@ $('fileInput').onchange = e => {
   img.onload = () => {
     URL.revokeObjectURL(url);
     sourceImg = img;
+    view = { z: 1, x: 0, y: 0 };
+    aiUsed = false;
     $('sizeInfo').textContent = `الأصل: ${Math.round(file.size / 1024)} KB`;
     say('تم رفع الصورة.');
     drawSource();
@@ -349,6 +390,8 @@ $('fileInput').onchange = e => {
 $('presetSelect').onchange = () => {
   if (!sourceImg) return;
   say('تم تغيير القياس وإعادة قص الصورة من الأصل.');
+  view = { z: 1, x: 0, y: 0 };
+  aiUsed = false;
   drawSource();
 };
 $('copiesInput').oninput = renderA4;
@@ -360,6 +403,7 @@ $('undoBtn').onclick = () => {
 $('resetBtn').onclick = () => {
   pushHistory();
   alpha.fill(0);
+  aiUsed = false;
   paint(); say('تمت إعادة الصورة للأصل.');
 };
 $('previewBtn').onclick = () => {
