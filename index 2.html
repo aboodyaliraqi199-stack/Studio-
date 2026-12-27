@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>استوديو صور المعاملات — مطبعة الفهد</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0f172a">
+<style>
+:root{--bg:#0f172a;--panel:#1e293b;--border:#334155;--text:#f8fafc;--muted:#94a3b8;--accent:#f59e0b;--blue:#0284c7}
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);margin:0;padding:14px}
+.header,.controls,.card,.modal-box{background:var(--panel);border:1px solid var(--border);border-radius:12px}
+.header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:12px 14px;margin-bottom:12px}
+.title{font-weight:700;font-size:16px}
+.sub,.msg,.card-title{font-size:13px;color:var(--muted)}
+.bar,.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.controls{padding:10px 12px;font-size:13px}
+select,input{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px}
+input[type=number]{width:80px}
+button,.btn{background:var(--panel);color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;cursor:pointer;font:600 13px system-ui,sans-serif}
+.btn{background:var(--blue)}
+button.accent{background:var(--accent);color:var(--bg)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.card{padding:10px}
+canvas,#previewImg{width:100%;background:#fff;border-radius:8px;display:block}
+#editCanvas{max-width:360px;margin:auto}
+.modal{position:fixed;inset:0;background:rgba(2,6,23,.85);display:none;align-items:center;justify-content:center;padding:16px}
+.modal.open{display:flex}
+.modal-box{max-width:600px;width:100%;max-height:92vh;overflow:auto;padding:14px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+@page{size:A4;margin:0}
+@media print{
+ html,body{margin:0;padding:0;background:#fff}
+ .header,.bar,.controls,.msg,.edit-card,.modal,.card-title{display:none!important}
+ .grid{display:block}
+ .card{border:0;padding:0;background:#fff}
+ #a4Canvas{width:210mm;height:296.8mm;border-radius:0}
+}
+.sw{width:34px;height:34px;padding:0;border-radius:50%}
+.sw.on{outline:3px solid var(--accent)}
+</style>
+</head>
+<body>
+<div class="header">
+ <div>
+  <div class="title">استوديو صور المعاملات — مطبعة الفهد</div>
+  <div class="sub">الرمادي، شارع خاشع، مجمع الشيخ التجاري، الطابق الثاني • 07704728858</div>
+ </div>
+ <div class="sub" id="sizeInfo">الحجم التقريبي: —</div>
+</div>
+
+<div class="bar">
+ <label class="btn">رفع صورة <input id="fileInput" type="file" accept="image/*" hidden></label>
+ <button id="aiBtn" class="accent" disabled>عزل ذكي (الشخص فقط)</button>
+ <button id="bgBtn" disabled>عزل حسب اللون (بدون إنترنت)</button>
+ <button id="undoBtn" disabled>تراجع (0)</button>
+ <button id="resetBtn" disabled>إعادة للأصل</button>
+ <button id="previewBtn" disabled>معاينة قبل الطباعة</button>
+ <button id="savePngBtn" disabled>حفظ PNG</button>
+ <button id="saveJpgBtn" disabled>حفظ JPG (بحجم KB)</button>
+ <button id="printBtn" class="accent" disabled>طباعة A4</button>
+</div>
+
+<div class="controls">
+ <label>القياس:
+  <select id="presetSelect">
+   <option value="3.5x4.5">جواز / معاملات (3.5×4.5 سم)</option>
+   <option value="3x4">معاملات (3×4 سم)</option>
+   <option value="4x6">كلاسيكي (4×6 سم)</option>
+   <option value="5x5">فيزا (5×5 سم)</option>
+  </select>
+ </label>
+ <label>الحساسية: <input id="tolInput" type="number" min="10" max="80" value="36"></label>
+ <label>حجم الملف المطلوب (KB): <input id="targetKbInput" type="number" min="20" max="2000" value="150"></label>
+ <label>عدد الصور في A4: <input id="copiesInput" type="number" min="1" max="30" value="8"></label>
+</div>
+
+<div class="controls">
+ <span>لون الخلفية:</span>
+ <button class="sw" data-c="#ffffff" style="background:#ffffff" title="أبيض"></button>
+ <button class="sw" data-c="#1e63c4" style="background:#1e63c4" title="أزرق"></button>
+ <button class="sw" data-c="#a9d3f5" style="background:#a9d3f5" title="سمائي"></button>
+ <button class="sw" data-c="#c8102e" style="background:#c8102e" title="أحمر"></button>
+ <button class="sw" data-c="#d1d5db" style="background:#d1d5db" title="رمادي"></button>
+ <label>لون آخر: <input id="colorInput" type="color" value="#ffffff"></label>
+ <label>الفرشاة:
+  <select id="brushMode"><option value="">متوقفة</option><option value="erase">مسح بقايا الخلفية</option><option value="restore">استرجاع من الصورة</option></select>
+ </label>
+ <label>حجمها: <input id="brushSize" type="range" min="5" max="60" value="20"></label>
+</div>
+
+<div class="controls">
+ <span>موضع الصورة:</span>
+ <button data-m="up">⬆ فوق</button>
+ <button data-m="down">⬇ تحت</button>
+ <button data-m="right">➡ يمين</button>
+ <button data-m="left">⬅ يسار</button>
+ <button data-m="in">➕ تكبير</button>
+ <button data-m="out">➖ تصغير</button>
+ <button data-m="center">توسيط</button>
+</div>
+
+<div id="status" class="msg" style="margin-bottom:12px">اختر صورة للبدء.</div>
+
+<div class="grid">
+ <div class="card edit-card"><div class="card-title">الصورة قيد التعديل</div><canvas id="editCanvas"></canvas></div>
+ <div class="card"><div class="card-title">معاينة ورقة A4 (للطباعة)</div><canvas id="a4Canvas"></canvas></div>
+</div>
+
+<div class="modal" id="previewModal">
+ <div class="modal-box">
+  <button id="closeModalBtn" style="margin-bottom:10px">إغلاق</button>
+  <img id="previewImg" alt="معاينة A4">
+ </div>
+</div>
+
+<script>
+const DPI = 300;
+const $ = id => document.getElementById(id);
+const editCtx = $('editCanvas').getContext('2d', { willReadFrequently: true });
+const edit = $('editCanvas'), a4 = $('a4Canvas'), a4Ctx = a4.getContext('2d');
+const history = [];
+let sourceImg = null, originalData = null, alpha = null, bgColor = '#ffffff';
+
+const say = t => $('status').textContent = t;
+const px = cm => Math.round(cm / 2.54 * DPI);
+const clamp = (v, min, max, def) => Math.max(min, Math.min(max, Number(v) || def));
+
+function updateButtons() {
+  ['aiBtn','bgBtn','resetBtn','previewBtn','savePngBtn','saveJpgBtn','printBtn']
+    .forEach(id => $(id).disabled = !originalData);
+  $('undoBtn').disabled = !history.length;
+  $('undoBtn').textContent = `تراجع (${history.length})`;
+}
+
+function pushHistory() {
+  history.push(alpha.slice());
+  if (history.length > 15) history.shift();
+  updateButtons();
+}
+
+function drawSource() {
+  const [wCm, hCm] = $('presetSelect').value.split('x').map(Number);
+  const w = edit.width = px(wCm), h = edit.height = px(hCm);
+  editCtx.fillStyle = '#fff';
+  editCtx.fillRect(0, 0, w, h);
+  const s = Math.max(w / sourceImg.width, h / sourceImg.height) * view.z;
+  const dw = sourceImg.width * s, dh = sourceImg.height * s;
+  editCtx.drawImage(sourceImg, (w - dw) / 2 + view.x, (h - dh) / 2 + view.y, dw, dh);
+  originalData = editCtx.getImageData(0, 0, w, h);
+  history.length = 0;
+  alpha = new Uint8Array(w * h); // 0 = الشخص، 255 = خلفية
+  updateButtons();
+  renderA4();
+}
+
+// ورقة A4 بدقة 300 نقطة، وكل صورة بقياسها الحقيقي
+function renderA4() {
+  const W = a4.width = px(21), H = a4.height = px(29.7);
+  a4Ctx.fillStyle = '#fff';
+  a4Ctx.fillRect(0, 0, W, H);
+  if (!originalData) return;
+  const w = edit.width, h = edit.height, margin = px(0.5), gap = px(0.2);
+  const cols = Math.floor((W - margin * 2 + gap) / (w + gap));
+  const rows = Math.floor((H - margin * 2 + gap) / (h + gap));
+  const wanted = Math.round(clamp($('copiesInput').value, 1, 30, 8));
+  const count = Math.min(wanted, cols * rows);
+  const startX = (W - (cols * w + (cols - 1) * gap)) / 2;
+  for (let i = 0; i < count; i++) {
+    const x = startX + (i % cols) * (w + gap);
+    const y = margin + Math.floor(i / cols) * (h + gap);
+    a4Ctx.drawImage(edit, x, y);
+    a4Ctx.strokeStyle = '#cbd5e1';
+    a4Ctx.lineWidth = 2;
+    a4Ctx.strokeRect(x, y, w, h);
+  }
+  if (count < wanted) say(`هذا القياس يتسع لـ ${count} صورة فقط في الورقة.`);
+}
+
+// دمج لون الخلفية مع الصورة الأصلية
+function paint() {
+  const out = new ImageData(new Uint8ClampedArray(originalData.data), edit.width, edit.height);
+  const d = out.data, c = [1, 3, 5].map(i => parseInt(bgColor.slice(i, i + 2), 16));
+  for (let p = 0; p < alpha.length; p++) {
+    if (!alpha[p]) continue;
+    const a = alpha[p] / 255;
+    for (let k = 0; k < 3; k++) d[p * 4 + k] = d[p * 4 + k] * (1 - a) + c[k] * a;
+  }
+  editCtx.putImageData(out, 0, 0);
+  renderA4();
+}
+
+// تحريك وتكبير الصورة داخل الإطار
+let view = { z: 1, x: 0, y: 0 }, aiUsed = false, aiTimer;
+function outsideImage(p) { // هل النقطة خارج حدود الصورة الأصلية؟
+  const w = edit.width, h = edit.height, x = p % w, y = (p - x) / w;
+  const s = Math.max(w / sourceImg.width, h / sourceImg.height) * view.z;
+  const dw = sourceImg.width * s, dh = sourceImg.height * s;
+  const left = (w - dw) / 2 + view.x, top = (h - dh) / 2 + view.y;
+  return x < left - 0.5 || x > left + dw - 0.5 || y < top - 0.5 || y > top + dh - 0.5;
+}
+function move(m) {
+  if (!originalData) return;
+  const step = Math.round(edit.width * 0.04);
+  if (m === 'up') view.y -= step;
+  if (m === 'down') view.y += step;
+  if (m === 'right') view.x += step;
+  if (m === 'left') view.x -= step;
+  if (m === 'in') view.z = Math.min(3, view.z * 1.08);
+  if (m === 'out') view.z = Math.max(0.5, view.z / 1.08);
+  if (m === 'center') view = { z: 1, x: 0, y: 0 };
+  drawSource();
+  for (let p = 0; p < alpha.length; p++) if (outsideImage(p)) alpha[p] = 255;
+  paint();
+  clearTimeout(aiTimer);
+  if (aiUsed) aiTimer = setTimeout(removeBackgroundAI, 600); // إعادة العزل للموضع الجديد
+}
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => move(b.dataset.m));
+
+function removeBackground() {
+  pushHistory();
+  const w = edit.width, h = edit.height, d = originalData.data;
+  const tol = clamp($('tolInput').value, 10, 80, 36);
+  const diff = (i, c) => Math.hypot(d[i] - c[0], d[i + 1] - c[1], d[i + 2] - c[2]);
+  // عينات من أركان وجوانب الجزء العلوي لتغطية الظلال والإضاءة المتفاوتة
+  const samples = [];
+  for (const fx of [0.02, 0.15, 0.85, 0.98])
+    for (const fy of [0.02, 0.15, 0.3]) {
+      const i = (Math.floor(fy * h) * w + Math.floor(fx * w)) * 4;
+      samples.push([d[i], d[i + 1], d[i + 2]]);
+    }
+  const near = (p, t) => samples.some(c => diff(p * 4, c) < t);
+  const mask = new Uint8Array(w * h), queue = [];
+  const add = (x, y, from) => {
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
+    const p = y * w + x;
+    if (mask[p]) return;
+    const j = from * 4;
+    const smooth = from >= 0 && diff(p * 4, [d[j], d[j + 1], d[j + 2]]) < 7;
+    if (near(p, tol) || (smooth && near(p, tol * 1.8))) { mask[p] = 1; queue.push(p); }
+  };
+  for (let x = 0; x < w; x++) add(x, 0, -1);
+  for (let y = 0; y < h * 0.75; y++) { add(0, y, -1); add(w - 1, y, -1); }
+  for (let n = 0; n < queue.length; n++) {
+    const p = queue[n], x = p % w, y = (p - x) / w;
+    add(x + 1, y, p); add(x - 1, y, p); add(x, y + 1, p); add(x, y - 1, p);
+  }
+  // توسيع القناع بكسلين لإزالة الهالة حول الأطراف، ثم تنعيم الحافة
+  let grown = mask;
+  for (let step = 0; step < 2; step++) {
+    const prev = grown;
+    grown = prev.map((v, p) => v || prev[p - 1] || prev[p + 1] || prev[p - w] || prev[p + w] ? 1 : 0);
+  }
+  for (let p = 0; p < alpha.length; p++) {
+    let sum = 0;
+    for (const o of [-w - 1, -w, -w + 1, -1, 0, 1, w - 1, w, w + 1]) sum += grown[p + o] ?? grown[p];
+    alpha[p] = Math.max(alpha[p], Math.round(sum * 255 / 9));
+  }
+  paint();
+  say(queue.length ? 'تم العزل. غيّر اللون كما تريد، وامسح البقايا بالفرشاة.' : 'لم تُكتشف خلفية، ارفع الحساسية أو استخدم الفرشاة.');
+}
+
+// عزل الشخص بنموذج MediaPipe (الصورة تبقى على الحاسبة، والإنترنت لتحميل النموذج فقط)
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+let segmenter = null;
+async function loadSegmenter() {
+  const { FilesetResolver, ImageSegmenter } = await import(CDN + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
+  return ImageSegmenter.createFromOptions(files, {
+    baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite' },
+    runningMode: 'IMAGE', outputConfidenceMasks: true, outputCategoryMask: false
+  });
+}
+
+async function removeBackgroundAI() {
+  $('aiBtn').disabled = true;
+  say('جاري العزل... أول مرة قد تأخذ وقتاً لتحميل النموذج.');
+  const source = originalData;
+  try {
+    segmenter = segmenter || await loadSegmenter();
+    const tmp = document.createElement('canvas');
+    tmp.width = source.width; tmp.height = source.height;
+    tmp.getContext('2d').putImageData(source, 0, 0);
+    const result = segmenter.segment(tmp);
+    const bg = result.confidenceMasks[0].getAsFloat32Array(); // 0 = فئة الخلفية
+    if (source === originalData) { // لم تتغير الصورة أثناء الانتظار
+      pushHistory();
+      for (let p = 0; p < alpha.length; p++) {
+        const t = Math.max(0, Math.min(1, (bg[p] - 0.2) / 0.6));
+        alpha[p] = outsideImage(p) ? 255 : Math.round(t * t * (3 - 2 * t) * 255);
+      }
+      aiUsed = true;
+      paint();
+      say('تم العزل. اختر لون الخلفية، وصحّح الأطراف بالفرشاة إذا احتجت.');
+    }
+    result.close();
+  } catch (err) {
+    console.error(err);
+    say('تعذر العزل الذكي. تأكد من الإنترنت وحاول مرة ثانية، أو استخدم العزل حسب اللون.');
+  }
+  $('aiBtn').disabled = false;
+}
+$('aiBtn').onclick = removeBackgroundAI;
+
+function setColor(c) {
+  bgColor = c;
+  $('colorInput').value = c;
+  document.querySelectorAll('.sw').forEach(b => b.classList.toggle('on', b.dataset.c === c));
+  if (originalData) paint();
+}
+document.querySelectorAll('.sw').forEach(b => b.onclick = () => setColor(b.dataset.c));
+$('colorInput').oninput = e => setColor(e.target.value);
+
+// الفرشاة اليدوية
+let drawing = false;
+function brush(e) {
+  const r = edit.getBoundingClientRect(), k = edit.width / r.width;
+  const cx = Math.round((e.clientX - r.left) * k), cy = Math.round((e.clientY - r.top) * k);
+  const size = Number($('brushSize').value);
+  const value = $('brushMode').value === 'erase' ? 255 : 0;
+  for (let y = Math.max(0, cy - size); y < Math.min(edit.height, cy + size); y++)
+    for (let x = Math.max(0, cx - size); x < Math.min(edit.width, cx + size); x++)
+      if (Math.hypot(x - cx, y - cy) <= size) alpha[y * edit.width + x] = value;
+  paint();
+}
+edit.onpointerdown = e => {
+  if (!originalData || !$('brushMode').value) return;
+  pushHistory();
+  drawing = true;
+  edit.setPointerCapture(e.pointerId);
+  brush(e);
+};
+edit.onpointermove = e => { if (drawing) brush(e); };
+edit.onpointerup = edit.onpointercancel = () => drawing = false;
+$('brushMode').onchange = e => edit.style.touchAction = e.target.value ? 'none' : 'auto';
+
+// أعلى جودة لا تتجاوز الحجم المطلوب
+function jpegUnder(targetKb) {
+  const kb = url => (url.length - url.indexOf(',') - 1) * 0.75 / 1024;
+  let low = 0.1, high = 1, best = edit.toDataURL('image/jpeg', low);
+  for (let i = 0; i < 8; i++) {
+    const mid = (low + high) / 2, url = edit.toDataURL('image/jpeg', mid);
+    if (kb(url) <= targetKb) { best = url; low = mid; } else high = mid;
+  }
+  return { url: best, size: Math.round(kb(best)) };
+}
+
+function download(name, url) {
+  // تحويل الصورة إلى ملف بشكل فوري حتى تبقى ضغطة المستخدم فعالة
+  const [head, data] = url.split(',');
+  const type = head.slice(5, head.indexOf(';'));
+  const blob = new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type });
+  const file = new File([blob], name, { type });
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS && navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file] }).catch(err => {
+      if (err.name !== 'AbortError') say('تعذر فتح قائمة الحفظ.');
+    });
+    return;
+  }
+  const a = document.createElement('a');
+  a.download = name;
+  a.href = URL.createObjectURL(blob);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+$('fileInput').onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  say('جاري تحميل الصورة...');
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    sourceImg = img;
+    view = { z: 1, x: 0, y: 0 };
+    aiUsed = false;
+    $('sizeInfo').textContent = `الأصل: ${Math.round(file.size / 1024)} KB`;
+    say('تم رفع الصورة.');
+    drawSource();
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); say('الصورة غير مدعومة أو تالفة.'); };
+  img.src = url;
+  e.target.value = ''; // للسماح برفع نفس الملف مرة ثانية
+};
+
+$('presetSelect').onchange = () => {
+  if (!sourceImg) return;
+  say('تم تغيير القياس وإعادة قص الصورة من الأصل.');
+  view = { z: 1, x: 0, y: 0 };
+  aiUsed = false;
+  drawSource();
+};
+$('copiesInput').oninput = renderA4;
+$('bgBtn').onclick = removeBackground;
+$('undoBtn').onclick = () => {
+  alpha = history.pop();
+  updateButtons(); paint(); say('تم التراجع خطوة واحدة.');
+};
+$('resetBtn').onclick = () => {
+  pushHistory();
+  alpha.fill(0);
+  aiUsed = false;
+  paint(); say('تمت إعادة الصورة للأصل.');
+};
+$('previewBtn').onclick = () => {
+  $('previewImg').src = a4.toDataURL('image/png');
+  $('previewModal').classList.add('open');
+};
+$('closeModalBtn').onclick = () => $('previewModal').classList.remove('open');
+$('savePngBtn').onclick = () => download(`alfahad-photo-${$('presetSelect').value}.png`, edit.toDataURL('image/png'));
+$('saveJpgBtn').onclick = () => {
+  const { url, size } = jpegUnder(clamp($('targetKbInput').value, 20, 2000, 150));
+  $('sizeInfo').textContent = `JPG الناتج: ~${size} KB`;
+  download(`alfahad-photo-${$('presetSelect').value}-${size}kb.jpg`, url);
+};
+$('printBtn').onclick = () => { renderA4(); window.print(); };
+setColor('#ffffff');
+renderA4();
+</script>
+</body>
+</html>
