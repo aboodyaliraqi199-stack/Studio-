@@ -307,12 +307,26 @@ function jpegUnder(targetKb) {
 }
 
 function download(name, url) {
+  // تحويل الصورة إلى ملف بشكل فوري حتى تبقى ضغطة المستخدم فعالة
+  const [head, data] = url.split(',');
+  const type = head.slice(5, head.indexOf(';'));
+  const blob = new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type });
+  const file = new File([blob], name, { type });
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS && navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file] }).catch(err => {
+      if (err.name !== 'AbortError') say('تعذر فتح قائمة الحفظ.');
+    });
+    return;
+  }
   const a = document.createElement('a');
   a.download = name;
-  a.href = url;
+  a.href = URL.createObjectURL(blob);
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 $('fileInput').onchange = e => {
